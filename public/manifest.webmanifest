@@ -1,0 +1,9 @@
+{
+  "name": "Card Table",
+  "short_name": "Card Table",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#06261c",
+  "theme_color": "#06261c",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

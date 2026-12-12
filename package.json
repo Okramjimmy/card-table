@@ -1,0 +1,15 @@
+{
+  "name": "card-table",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler d1 migrations apply card-table-db --local && wrangler dev",
+    "db:local": "wrangler d1 migrations apply card-table-db --local",
+    "db:remote": "wrangler d1 migrations apply card-table-db --remote",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}
