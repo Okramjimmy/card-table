@@ -139,6 +139,7 @@ async function route(req, env, url) {
   if (m === 'POST' && action === 'draw') { needOpen(); return draw(env, user, t, b); }
   if (m === 'POST' && action === 'play') { needOpen(); return playCard(env, user, t, b); }
   if (m === 'POST' && action === 'takeback') { needOpen(); return takeBack(env, user, t, b); }
+  if (m === 'POST' && action === 'pickup') { needOpen(); return pickup(env, user, t); }
 
   if (m === 'POST' && action === 'players') { needHost(); needOpen(); return addPlayer(env, user, t, b); }
   if (m === 'DELETE' && action === 'players' && sub) { needHost(); needOpen(); return removePlayer(env, user, t, sub); }
@@ -383,13 +384,36 @@ async function draw(env, user, t, b) {
 }
 
 async function playCard(env, user, t, b) {
-  const pos = int(b.pos, 0, 1e6, -1);
+  // one card ({pos}) or several ({positions}) — played in the order given; the last one becomes the "latest" card
+  let list = Array.isArray(b.positions) ? b.positions : [b.pos];
+  list = [...new Set(list.map(Number))].filter((n) => Number.isInteger(n) && n >= 0).slice(0, 54);
+  if (!list.length) bad('Select a card first');
+  const ins = list.join(','); // validated integers only
+  const { results } = await env.DB.prepare(
+    `SELECT pos, card FROM game_cards WHERE table_id=? AND round=? AND owner_id=? AND state='hand' AND pos IN (${ins})`)
+    .bind(t.id, t.round, user.id).all();
+  if (results.length !== list.length) bad('Some of those cards are not in your hand');
+  const byPos = new Map(results.map((r) => [r.pos, r.card]));
+  const order = list.map((pos, i) => `WHEN ${pos} THEN ${i}`).join(' ');
+  await env.DB.prepare(
+    `UPDATE game_cards SET state='table', moved_at=${Date.now()} + CASE pos ${order} END
+     WHERE table_id=? AND round=? AND owner_id=? AND state='hand' AND pos IN (${ins})`)
+    .bind(t.id, t.round, user.id).run();
+  const names = list.map((p) => pretty(byPos.get(p))).join(', ');
+  await insertEvent(env, t.id, t.round, user.id, 'play', `${user.name} played ${names}`).run();
+  return json({ ok: true, played: list.length });
+}
+
+async function pickup(env, user, t) {
+  if (!t.allow_draw && t.host_id !== user.id) bad('The host has turned off self-draw');
   const r = await env.DB.prepare(
-    `UPDATE game_cards SET state='table', moved_at=? WHERE table_id=? AND round=? AND pos=? AND owner_id=? AND state='hand' RETURNING card`)
-    .bind(Date.now(), t.id, t.round, pos, user.id).first();
-  if (!r) bad('That card is not in your hand');
-  await insertEvent(env, t.id, t.round, user.id, 'play', `${user.name} played ${pretty(r.card)}`).run();
-  return json({ ok: true });
+    `UPDATE game_cards SET owner_id=?, state='hand', moved_at=?
+     WHERE table_id=? AND round=? AND state='table' AND pos = (
+       SELECT pos FROM game_cards WHERE table_id=? AND round=? AND state='table' ORDER BY moved_at DESC, pos DESC LIMIT 1)
+     RETURNING card`).bind(user.id, Date.now(), t.id, t.round, t.id, t.round).first();
+  if (!r) bad('Nothing on the table to pick up');
+  await insertEvent(env, t.id, t.round, user.id, 'pickup', `${user.name} picked up ${pretty(r.card)} from the table`).run();
+  return json({ card: r.card });
 }
 
 async function takeBack(env, user, t, b) {
