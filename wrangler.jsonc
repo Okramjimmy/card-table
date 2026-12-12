@@ -11,8 +11,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "card-table-db",
-      "database_id": "REPLACE_WITH_YOUR_D1_ID",
+      "database_name": "cardsdb",
+      "database_id": "47656658-7c1d-43f6-82ec-606235d65655",
       "migrations_dir": "migrations"
     }
   ]

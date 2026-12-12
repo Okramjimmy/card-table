@@ -6,8 +6,7 @@ Mobile web app for rule-free card sessions. The host opens a table, adds players
 
 ```bash
 npm install
-npx wrangler login
-npx wrangler d1 create card-table-db      # copy the printed database_id into wrangler.jsonc
+npx wrangler login                        # database_id for "cardsdb" is already set in wrangler.jsonc
 npm run db:remote                         # create tables in D1
 npm run deploy
 ```

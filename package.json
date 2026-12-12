@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler d1 migrations apply card-table-db --local && wrangler dev",
-    "db:local": "wrangler d1 migrations apply card-table-db --local",
-    "db:remote": "wrangler d1 migrations apply card-table-db --remote",
+    "dev": "wrangler d1 migrations apply cardsdb --local && wrangler dev",
+    "db:local": "wrangler d1 migrations apply cardsdb --local",
+    "db:remote": "wrangler d1 migrations apply cardsdb --remote",
     "deploy": "wrangler deploy"
   },
   "devDependencies": {
