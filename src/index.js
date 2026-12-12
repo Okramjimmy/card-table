@@ -3,7 +3,7 @@
 const MAX_PLAYERS = 12;
 const SUIT_SYM = { S: '♠', H: '♥', D: '♦', C: '♣' };
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
-const SESSION_MS = 30 * 24 * 3600 * 1000;
+const SESSION_MS = 10 * 365 * 24 * 3600 * 1000; // stays logged in until the user logs out
 
 /* ---------- helpers ---------- */
 class HttpError extends Error {
