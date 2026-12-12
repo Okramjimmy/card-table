@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,minimum-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#06261c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -12,13 +12,13 @@
 <style>
 :root{--bg:#06261c;--gold:#e8c26a;--ink:#eaf5ef;--mut:#8fb5a5;--glass:rgba(255,255,255,.07);--line:rgba(255,255,255,.12);--red:#d62f3a;--blk:#15181c;--cw:62px;--ch:88px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;color:var(--ink);font:15px/1.4 ui-rounded,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none}
+html,body{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;margin:0;height:100%;color:var(--ink);font:15px/1.4 ui-rounded,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none}
 body{background:radial-gradient(120% 80% at 50% 0%,#14705a 0%,#0b3d2e 45%,#06261c 100%) fixed}
 #app{height:100dvh;max-width:560px;margin:0 auto;position:relative;overflow:hidden}
 #tbl,.home,.auth{height:100%;display:flex;flex-direction:column}
 h1,h2,h3,p{margin:0}
 button{font:inherit;color:inherit;cursor:pointer}
-input{width:100%;padding:13px 14px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.28);color:var(--ink);font:16px inherit;outline:none}
+input{-webkit-user-select:text;user-select:text;width:100%;padding:13px 14px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.28);color:var(--ink);font:16px inherit;outline:none}
 input:focus{border-color:var(--gold)}
 input::placeholder{color:#6f9a8a}
 .mut{color:var(--mut)} small{color:var(--mut);font-size:12px}
@@ -111,6 +111,27 @@ main{flex:1;min-height:0;position:relative}
 .card.latest{box-shadow:0 0 0 2px var(--gold),0 6px 14px rgba(0,0,0,.5)}
 .pc .lt{color:var(--gold)}
 .btn.sm{padding:9px 12px;font-size:13px}
+.turnbar{margin:10px 14px 0;padding:10px 14px;border-radius:16px;background:var(--glass);border:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.turnbar b{flex:1}
+.turnbar.mine{background:linear-gradient(180deg,rgba(246,220,148,.28),rgba(217,169,63,.14));border-color:var(--gold);color:#fff3cf}
+.turnbar .btn{padding:8px 14px}
+.felt{padding-left:18px}
+.trow{display:flex;gap:14px;align-items:center}
+.deckcol{display:flex;flex-direction:column;align-items:center;gap:8px;flex:none}
+.deckcol small{color:#d6ebe2;font-size:11px;text-align:center;max-width:76px;line-height:1.2}
+.pilewrap{flex:1;min-width:0}
+.pile{justify-content:flex-start}
+.deck:disabled{opacity:.55}
+.pkhit{cursor:pointer}
+.turn{color:var(--gold);font-size:12px;font-weight:700}
+.ev.pickup i{background:var(--gold)}.ev.turn i{background:#c79bff}
+.hand .card,.deck,.pkhit{touch-action:none;-webkit-user-drag:none}
+.dragging{opacity:.3}
+.dragghost{position:fixed!important;left:0;top:0;z-index:200;pointer-events:none;margin:0!important;transition:none!important;filter:drop-shadow(0 14px 16px rgba(0,0,0,.55))}
+.dragghost .cb{position:absolute;top:-9px;right:-9px;background:var(--gold);color:#2a1d02;border-radius:50%;width:24px;height:24px;display:grid;place-items:center;font-weight:900;font-size:13px;z-index:3}
+.card.backc{background:repeating-linear-gradient(45deg,#7a1f2b 0 6px,#8f2a38 6px 12px);border:4px solid #fbf8f1}
+.felt.drop{outline:3px dashed var(--gold);outline-offset:3px}
+#handZone.drop{outline:3px dashed var(--gold);outline-offset:-3px;border-radius:18px;background:rgba(232,194,106,.08)}
 /* panels & players */
 .panel{margin:12px 14px;padding:14px;border-radius:18px;background:var(--glass);border:1px solid var(--line);display:flex;flex-direction:column;gap:12px}
 .panel h3{font-size:16px}
@@ -178,6 +199,40 @@ const S = {
   authMode: 'login', newDecks: 1, newJokers: false,
 };
 let T = null; // table-view state
+
+/* ---------- sound (synthesised, no files) ---------- */
+let AC = null;
+const sndOn = () => localStorage.getItem('ct_snd') !== '0';
+function ac() {
+  if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch {} }
+  if (AC && AC.state === 'suspended') AC.resume();
+  return AC;
+}
+function noise(dur, f0, f1, gain, delay = 0) {
+  const c = sndOn() && ac(); if (!c) return;
+  const t0 = c.currentTime + delay, n = Math.floor(c.sampleRate * dur), buf = c.createBuffer(1, n, c.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 1.5);
+  const src = c.createBufferSource(); src.buffer = buf;
+  const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.1;
+  bp.frequency.setValueAtTime(f0, t0); bp.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+  const g = c.createGain(); g.gain.value = gain;
+  src.connect(bp); bp.connect(g); g.connect(c.destination); src.start(t0);
+}
+function tone(freq, dur, delay = 0, gain = 0.18, type = 'sine') {
+  const c = sndOn() && ac(); if (!c) return;
+  const t0 = c.currentTime + delay, o = c.createOscillator(), g = c.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain, t0 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(g); g.connect(c.destination); o.start(t0); o.stop(t0 + dur + 0.02);
+}
+const SFX = {
+  draw(n = 1) { for (let i = 0; i < Math.min(n, 6); i++) { noise(0.16, 1600, 5200, 1, i * 0.1); noise(0.05, 4000, 1500, 0.5, i * 0.1 + 0.1); } },
+  play() { noise(0.07, 1200, 300, 1.2); tone(140, 0.12, 0.01, 0.25); },
+  deal(n = 3) { for (let i = 0; i < Math.min(n, 10); i++) noise(0.12, 2200, 6000, 0.8, i * 0.07); },
+  turn() { tone(880, 0.18, 0, 0.16); tone(1320, 0.3, 0.14, 0.14); },
+};
+function setSnd() { const b = $('#sndBtn'); if (b) b.textContent = sndOn() ? '🔊' : '🔇'; }
+document.addEventListener('pointerdown', () => ac(), { once: true });
 
 /* ---------- api ---------- */
 async function api(path, { method = 'GET', body } = {}) {
@@ -281,8 +336,7 @@ function newSheet() {
   d.className = 'sheet-bg'; d.id = 'sheet';
   d.innerHTML = `<div class="sheet"><h2>New table</h2>
     <input id="ntName" placeholder="Table name" maxlength="40" value="${esc(S.user.name)}'s table">
-    <div class="row between"><span>Decks</span><div class="stepper" data-k="newDecks" data-min="1" data-max="6"><button data-d="-1">−</button><b></b><button data-d="1">＋</button></div></div>
-    <label class="row between"><span>Include jokers</span><input type="checkbox" class="sw" id="ntJok"></label>
+    <p class="mut">One standard 52-card deck, shuffled fresh. No jokers, no duplicates.</p>
     <button class="btn gold" style="padding:14px" data-act="create">Shuffle &amp; open table</button></div>`;
   d.addEventListener('click', (e) => { if (e.target === d) d.remove(); });
   $('#app').appendChild(d); syncSteppers();
@@ -305,22 +359,23 @@ function showTable(id) {
   Object.assign(S, { drawN: 1, dealN: 5, setDecks: 1 });
   $('#app').innerHTML = `<div id="tbl">
   <header class="top"><button class="ic" data-act="home" aria-label="Back">‹</button>
-    <div class="ttl"><b id="tName">…</b><small id="tMeta"></small></div><div class="chip" id="deckChip"></div></header>
+    <div class="ttl"><b id="tName">…</b><small id="tMeta"></small></div><button class="ic" id="sndBtn" data-act="snd" aria-label="Sound"></button><div class="chip" id="deckChip"></div></header>
   <div class="banner" id="banner" hidden>This session has ended — it's kept as a record.</div>
   <main>
     <section class="pane" id="p-table">
+      <div class="turnbar" id="turnbar" hidden><b id="turnTxt"></b><button class="btn gold" id="endTurnBtn" data-act="endturn">End turn</button></div>
       <div class="sec"><h3>On the table <span id="pileCount"></span></h3><button class="link host" data-act="clear">Clear table</button></div>
-      <div class="felt"><div class="pile" id="pile"></div><div class="empty" id="pileEmpty">Nothing played yet.<br>Select cards in your hand and play them.</div></div>
-      <div class="drawbox">
-        <button class="deck" id="deckBtn" data-act="draw1" aria-label="Draw one card"><i></i><i></i><i></i><b id="deckLeft"></b></button>
-        <div class="drawctl"><div class="lbl">Draw from the deck</div>
-          <div class="row">${STEP('drawN', 1, 54)}<button class="btn gold" id="drawBtn" data-act="draw">Draw</button></div>
-          <button class="btn sm" id="pickBtn" data-act="pickup">Pick up latest table card</button>
-          <small id="drawHint"></small></div>
-      </div>
+      <div class="felt"><div class="trow">
+        <div class="deckcol"><button class="deck" id="deckBtn" data-act="draw1" aria-label="Draw one card"><i></i><i></i><i></i><b id="deckLeft"></b></button><small>Deck · tap to draw</small></div>
+        <div class="pilewrap"><div class="pile" id="pile"></div><div class="empty" id="pileEmpty">Nothing played yet.<br>Tap the latest card to pick it up.</div></div>
+      </div></div>
+      <div class="drawbox"><div class="drawctl" style="width:100%"><div class="lbl">Draw from the deck</div>
+        <div class="row">${STEP('drawN', 1, 54)}<button class="btn gold" id="drawBtn" data-act="draw" style="flex:1">Draw</button></div>
+        <button class="btn sm" id="pickBtn" data-act="pickup">Pick up latest table card</button>
+        <small id="drawHint"></small></div></div>
       <div class="sec"><h3>Your hand <span id="handCount"></span></h3><button class="link" data-act="sort" id="sortBtn">Sort</button></div>
-      <div class="hand" id="hand"></div>
-      <div class="empty" id="handEmpty">No cards yet.<br>Draw from the deck or wait for the host to deal.</div>
+      <div id="handZone"><div class="hand" id="hand"></div>
+      <div class="empty" id="handEmpty">No cards yet.<br>Draw from the deck or wait for the host to deal.</div></div>
       <div class="actbar" id="actbar" hidden><button class="btn gold" data-act="play" id="playBtn">Play to table</button><button class="btn" data-act="desel">Cancel</button></div>
     </section>
     <section class="pane" id="p-players" hidden>
@@ -334,8 +389,7 @@ function showTable(id) {
         <div class="row">${STEP('dealN', 1, 54)}<button class="btn gold" id="dealBtn" data-act="deal" style="flex:1">Deal</button></div></div>
       <div class="panel host"><h3>Deck &amp; table</h3>
         <label class="row between"><span>Players can draw themselves</span><input type="checkbox" class="sw" id="allowDraw"></label>
-        <div class="row between"><span>Decks</span>${STEP('setDecks', 1, 6)}</div>
-        <label class="row between"><span>Include jokers</span><input type="checkbox" class="sw" id="setJokers"></label>
+        <label class="row between"><span>Turn-based play</span><input type="checkbox" class="sw" id="turnsSw"></label>
         <button class="btn" data-act="shuffle">Shuffle a fresh deck</button>
         <div class="row"><button class="btn" style="flex:1" data-act="clear">Clear table</button><button class="btn danger" style="flex:1" data-act="end">End session</button></div></div>
     </section>
@@ -352,7 +406,8 @@ function showTable(id) {
   ai.addEventListener('input', () => { clearTimeout(st); st = setTimeout(suggest, 200); });
   ai.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); act('add'); } });
   $('#allowDraw').addEventListener('change', (e) => run(() => api(`/tables/${T.id}/settings`, { method: 'POST', body: { allow_draw: e.target.checked } })));
-  $('#setJokers').addEventListener('change', (e) => { T.setJokers = e.target.checked; });
+  $('#turnsSw').addEventListener('change', (e) => run(() => api(`/tables/${T.id}/settings`, { method: 'POST', body: { turns: e.target.checked } })));
+  setSnd();
   $('#hand').addEventListener('click', (e) => {
     const c = e.target.closest('.card'); if (!c) return;
     const pos = +c.dataset.pos, i = T.sel.indexOf(pos); i >= 0 ? T.sel.splice(i, 1) : T.sel.push(pos); buzz(6); renderHand();
@@ -385,8 +440,17 @@ async function refresh() {
 }
 
 function apply(d) {
+  if (T.dragging) return; // don't rebuild the DOM under a finger
   T.t = d.table; T.players = d.players; T.hand = d.hand; T.pile = d.pile;
-  if (T.first) { T.setDecks = d.table.decks; T.setJokers = d.table.jokers; S.setDecks = d.table.decks; $('#setJokers').checked = d.table.jokers; }
+  if (!T.first) {
+    const mineNow = d.table.turns && d.table.turn_user_id === d.me.id;
+    if (mineNow && T.prevTurn !== d.me.id) { SFX.turn(); toast('Your turn'); buzz([60, 40, 60]); }
+    else {
+      const e = d.events.find((x) => x.user_id !== d.me.id && ['draw', 'pickup', 'play', 'deal'].includes(x.type));
+      if (e) { if (e.type === 'play') SFX.play(); else if (e.type === 'deal') SFX.deal(3); else SFX.draw(1); }
+    }
+  }
+  T.prevTurn = d.table.turn_user_id;
   const newMsgs = d.messages;
   if (newMsgs.length) {
     T.lastMsg = newMsgs[newMsgs.length - 1].id;
@@ -411,16 +475,30 @@ function renderAll() {
   $('#deckChip').textContent = `${t.deck_left} / ${t.deck_total}`;
   $('#deckLeft').textContent = t.deck_left;
   $('#allowDraw').checked = t.allow_draw;
-  const can = t.status === 'open' && t.deck_left > 0 && (t.allow_draw || host);
+  const myTurn = !t.turns || !t.turn_user_id || t.turn_user_id === S.user.id;
+  const holder = T.players.find((p) => p.id === t.turn_user_id);
+  const open = t.status === 'open', selfOk = t.allow_draw || host;
+  const can = open && myTurn && t.deck_left > 0 && selfOk;
   $('#drawBtn').disabled = !can; $('#deckBtn').disabled = !can;
-  $('#pickBtn').disabled = !(t.status === 'open' && T.pile.length > 0 && (t.allow_draw || host));
-  $('#drawHint').textContent = t.deck_left === 0 ? 'The deck is empty.' : !t.allow_draw && !host ? 'Self-draw is off — your host deals.' : 'Draw as many cards as you like.';
+  $('#pickBtn').disabled = !(open && myTurn && T.pile.length > 0 && selfOk);
+  $('#playBtn').disabled = !myTurn;
+  $('#turnbar').hidden = !(open && t.turns);
+  $('#turnbar').classList.toggle('mine', myTurn);
+  $('#turnTxt').textContent = myTurn ? 'Your turn' : `Waiting for ${holder ? holder.name : 'another player'}…`;
+  $('#endTurnBtn').hidden = !(myTurn || host);
+  $('#endTurnBtn').textContent = myTurn ? 'End turn' : 'Skip turn';
+  $('#turnsSw').checked = !!t.turns;
+  $('#drawHint').textContent = !myTurn ? 'Not your turn — wait for the current player to finish.' : t.deck_left === 0 ? 'The deck is empty.' : !t.allow_draw && !host ? 'Self-draw is off — your host deals.' : 'Draw as many cards as you like.';
   $('.stepper[data-k=drawN]').dataset.max = Math.max(1, Math.min(54, t.deck_left));
   renderHand(); renderPile(); renderPlayers(); syncSteppers(); updateBadge();
 }
 function renderHand() {
   let h = T.hand.slice();
   if (T.sort) h.sort((a, b) => sortKey(a.card) - sortKey(b.card));
+  else if (T.manual) {
+    const ix = new Map(T.manual.map((p, i) => [p, i])), k = (c) => (ix.has(c.pos) ? ix.get(c.pos) : 1e9 + c.pos);
+    h.sort((a, b) => k(a) - k(b));
+  }
   T.sel = T.sel.filter((p) => h.some((c) => c.pos === p));
   $('#hand').innerHTML = h.map((c) => cardHTML(c.card, (T.sel.includes(c.pos) ? 'sel ' : '') + (!T.first && !T.seen.has(c.pos) ? 'new' : ''), c.pos)).join('');
   T.hand.forEach((c) => T.seen.add(c.pos));
@@ -432,8 +510,11 @@ function renderHand() {
 }
 function renderPile() {
   const last = T.pile.length - 1;
-  $('#pile').innerHTML = T.pile.map((c, i) => `<div class="pc">${cardHTML(c.card, (T.seen.has('p' + c.pos) || T.first ? '' : 'new ') + (i === last ? 'latest' : ''))}
-    <small>${i === last ? '<b class="lt">Latest · </b>' : ''}${esc(c.name)}</small>${c.owner_id === S.user.id && T.t.status === 'open' ? `<button class="tb" data-pos="${c.pos}" aria-label="Take back">↩</button>` : ''}</div>`).join('');
+  $('#pile').innerHTML = T.pile.map((c, i) => {
+    const card = cardHTML(c.card, (T.seen.has('p' + c.pos) || T.first ? '' : 'new ') + (i === last ? 'latest' : ''));
+    return `<div class="pc">${i === last ? `<div class="pkhit" data-act="pickup">${card}</div>` : card}
+    <small>${i === last ? '<b class="lt">Latest · </b>' : ''}${esc(c.name)}</small>${c.owner_id === S.user.id && T.t.status === 'open' ? `<button class="tb" data-pos="${c.pos}" aria-label="Take back">↩</button>` : ''}</div>`;
+  }).join('');
   T.pile.forEach((c) => T.seen.add('p' + c.pos));
   $('#pileEmpty').hidden = T.pile.length > 0;
   $('#pileCount').textContent = T.pile.length ? `· ${T.pile.length}` : '';
@@ -446,8 +527,9 @@ function renderPlayers() {
   $('#plist').innerHTML = T.players.map((p) => `<div class="pl ${T.dealSel.has(p.id) ? 'on' : ''}">
     <input class="host" type="checkbox" data-sel="${p.id}" ${T.dealSel.has(p.id) ? 'checked' : ''}>
     <div class="av" style="--h:${hue(p.id)}">${esc((p.name[0] || '?').toUpperCase())}</div>
-    <div class="who"><b>${esc(p.name)}${p.id === T.t.host_id ? ' <span class="crown">♛</span>' : ''}${p.id === S.user.id ? ' <small>(you)</small>' : ''}</b><small>@${esc(p.username)}</small></div>
+    <div class="who"><b>${esc(p.name)}${p.id === T.t.host_id ? ' <span class="crown">♛</span>' : ''}${T.t.turns && p.id === T.t.turn_user_id ? ' <span class="turn">● turn</span>' : ''}${p.id === S.user.id ? ' <small>(you)</small>' : ''}</b><small>@${esc(p.username)}</small></div>
     <div class="cnt">${p.hand_count}<small>in hand</small></div>
+    ${host && T.t.turns && p.id !== T.t.turn_user_id ? `<button class="link host" data-act="setturn" data-id="${p.id}">Give turn</button>` : ''}
     ${host && p.id !== T.t.host_id ? `<button class="rm host" data-act="rm" data-id="${p.id}" aria-label="Remove">✕</button>` : ''}</div>`).join('');
   updateDealBtn();
 }
@@ -521,7 +603,7 @@ async function act(a, el) {
     case 'newsheet': return newSheet();
     case 'create': {
       try {
-        const d = await api('/tables', { method: 'POST', body: { name: $('#ntName').value, decks: S.newDecks, jokers: $('#ntJok').checked } });
+        const d = await api('/tables', { method: 'POST', body: { name: $('#ntName').value } });
         $('#sheet').remove(); location.hash = '#t/' + d.id;
       } catch (e) { handleErr(e); }
       return;
@@ -533,10 +615,13 @@ async function act(a, el) {
       const n = a === 'draw1' ? 1 : S.drawN;
       $('#deckBtn').classList.add('shake'); setTimeout(() => $('#deckBtn') && $('#deckBtn').classList.remove('shake'), 320);
       buzz(15);
-      return run(async () => { await api(`/tables/${id}/draw`, { method: 'POST', body: { count: n } }); });
+      return run(async () => { const r = await api(`/tables/${id}/draw`, { method: 'POST', body: { count: n } }); SFX.draw(r.cards.length); });
     }
-    case 'play': { const positions = T.sel.slice(); T.sel = []; buzz(10); return run(() => api(`/tables/${id}/play`, { method: 'POST', body: { positions } })); }
-    case 'pickup': buzz(15); return run(() => api(`/tables/${id}/pickup`, { method: 'POST' }));
+    case 'play': { const positions = T.sel.slice(); T.sel = []; buzz(10); return run(async () => { await api(`/tables/${id}/play`, { method: 'POST', body: { positions } }); SFX.play(); }); }
+    case 'pickup': buzz(15); return run(async () => { await api(`/tables/${id}/pickup`, { method: 'POST' }); SFX.draw(1); });
+    case 'endturn': return run(() => api(`/tables/${id}/endturn`, { method: 'POST', body: {} }));
+    case 'setturn': return run(() => api(`/tables/${id}/endturn`, { method: 'POST', body: { user_id: +el.dataset.id } }));
+    case 'snd': localStorage.setItem('ct_snd', sndOn() ? '0' : '1'); setSnd(); SFX.turn(); return;
     case 'add': { const u = $('#addInp').value.trim(); if (!u) return; return run(async () => { await api(`/tables/${id}/players`, { method: 'POST', body: { username: u } }); $('#addInp').value = ''; $('#sugg').innerHTML = ''; toast('Player added'); }); }
     case 'addu': return run(async () => { await api(`/tables/${id}/players`, { method: 'POST', body: { username: el.dataset.u } }); $('#addInp').value = ''; $('#sugg').innerHTML = ''; toast('Player added'); });
     case 'rm': if (!confirm('Remove this player? Their hand will be discarded.')) return;
@@ -544,10 +629,10 @@ async function act(a, el) {
     case 'selall': { const all = T.dealSel.size === T.players.length; T.dealSel = new Set(all ? [] : T.players.map((p) => p.id)); return renderPlayers(); }
     case 'deal': return run(async () => {
       const r = await api(`/tables/${id}/deal`, { method: 'POST', body: { user_ids: [...T.dealSel], count: S.dealN } });
-      toast(`Dealt ${r.dealt} cards`); buzz(25);
+      toast(`Dealt ${r.dealt} cards`); buzz(25); SFX.deal(r.dealt);
     });
     case 'shuffle': if (!confirm('Shuffle a fresh deck? Everyone\'s hands and the table will be reset (the record is kept).')) return;
-      return run(async () => { await api(`/tables/${id}/shuffle`, { method: 'POST', body: { decks: S.setDecks, jokers: $('#setJokers').checked } }); T.seen.clear(); T.first = true; toast('New deck shuffled'); });
+      return run(async () => { await api(`/tables/${id}/shuffle`, { method: 'POST', body: {} }); T.seen.clear(); T.first = true; toast('New deck shuffled'); });
     case 'clear': if (!confirm('Clear all cards from the table?')) return;
       return run(() => api(`/tables/${id}/clear`, { method: 'POST' }));
     case 'end': if (!confirm('End this session? It will become read-only.')) return;
@@ -558,6 +643,89 @@ document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
   if (el) { e.preventDefault(); act(el.dataset.act, el); }
 });
+
+/* ---------- zoom lock ---------- */
+['gesturestart', 'gesturechange', 'gestureend'].forEach((n) => document.addEventListener(n, (e) => e.preventDefault()));
+document.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+document.addEventListener('contextmenu', (e) => { if (e.target.closest('.card,.deck')) e.preventDefault(); });
+
+/* ---------- hold & drag ---------- */
+let noClickUntil = 0;
+document.addEventListener('click', (e) => { if (Date.now() < noClickUntil) { e.stopPropagation(); e.preventDefault(); } }, true);
+(() => {
+  let d = null;
+  const SEL = '#hand .card, #deckBtn:not(:disabled), .pkhit';
+  const at = (x, y) => document.elementsFromPoint(x, y);
+  function begin() {
+    if (!d || d.active) return;
+    d.active = true; T.dragging = true; buzz(12);
+    const g = d.kind === 'deck' ? Object.assign(document.createElement('div'), { className: 'card backc' }) : d.el.querySelector('.card') ? d.el.querySelector('.card').cloneNode(true) : d.el.cloneNode(true);
+    g.classList.remove('sel', 'new', 'dragging', 'latest'); g.classList.add('dragghost');
+    if (d.kind === 'card' && T.sel.includes(d.pos) && T.sel.length > 1) g.insertAdjacentHTML('beforeend', `<span class="cb">${T.sel.length}</span>`);
+    document.body.appendChild(g); d.ghost = g; d.el.classList.add('dragging');
+    move(d.x, d.y);
+  }
+  function move(x, y) {
+    d.x = x; d.y = y;
+    d.ghost.style.transform = `translate(${x - 31}px, ${y - 60}px) scale(1.12) rotate(5deg)`;
+    const els = at(x, y), felt = els.find((e) => e.classList && e.classList.contains('felt')), zone = els.find((e) => e.id === 'handZone');
+    d.target = d.kind === 'card' ? (felt ? 'table' : zone ? 'hand' : null) : (zone ? 'hand' : null);
+    $$('.felt,#handZone').forEach((el) => el.classList.remove('drop'));
+    if (d.target === 'table' && felt) felt.classList.add('drop');
+    if (d.target === 'hand' && zone && !(d.kind === 'card')) zone.classList.add('drop');
+  }
+  function end(drop) {
+    if (!d) return;
+    clearTimeout(d.timer);
+    const x = d.x, y = d.y, wasActive = d.active, dd = d;
+    if (wasActive) {
+      dd.ghost.remove(); dd.el.classList.remove('dragging');
+      $$('.felt,#handZone').forEach((el) => el.classList.remove('drop'));
+      noClickUntil = Date.now() + 400;
+      T.dragging = false;
+    }
+    d = null;
+    if (!wasActive) return;
+    if (drop) {
+      if (dd.kind === 'card' && dd.target === 'table') {
+        const positions = T.sel.includes(dd.pos) ? T.sel.slice() : [dd.pos];
+        T.sel = []; buzz(10);
+        return run(async () => { await api(`/tables/${T.id}/play`, { method: 'POST', body: { positions } }); SFX.play(); });
+      }
+      if (dd.kind === 'card' && dd.target === 'hand') {
+        const cards = at(x, y).filter((e) => e.classList && e.classList.contains('card') && e.closest('#hand') && +e.dataset.pos !== dd.pos);
+        const tgt = cards[0], order = $$('#hand .card').map((c) => +c.dataset.pos);
+        order.splice(order.indexOf(dd.pos), 1);
+        let to = order.length;
+        if (tgt) { to = order.indexOf(+tgt.dataset.pos); const r = tgt.getBoundingClientRect(); if (x > r.left + r.width / 2) to++; }
+        order.splice(to, 0, dd.pos); T.manual = order; T.sort = false; return renderHand();
+      }
+      if (dd.kind === 'deck' && dd.target === 'hand') return act('draw1');
+      if (dd.kind === 'pickup' && dd.target === 'hand') return act('pickup');
+    }
+    refresh();
+  }
+  document.addEventListener('pointerdown', (e) => {
+    if (!T || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const el = e.target.closest(SEL); if (!el) return;
+    d = { el, kind: el.id === 'deckBtn' ? 'deck' : el.classList.contains('pkhit') ? 'pickup' : 'card', pos: +el.dataset.pos, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, touch: e.pointerType !== 'mouse', active: false };
+    if (d.touch) d.timer = setTimeout(begin, 200);
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (!d) return;
+    if (!d.active) {
+      d.x = e.clientX; d.y = e.clientY;
+      const dist = Math.hypot(e.clientX - d.sx, e.clientY - d.sy);
+      if (d.touch) { if (dist > 12) { clearTimeout(d.timer); d = null; } }
+      else if (dist > 6) begin();
+      return;
+    }
+    e.preventDefault(); move(e.clientX, e.clientY);
+  }, { passive: false });
+  document.addEventListener('pointerup', () => end(true));
+  document.addEventListener('pointercancel', () => end(false));
+  document.addEventListener('dragstart', (e) => { if (e.target.closest && e.target.closest('.card,.deck')) e.preventDefault(); });
+})();
 
 route();
 })();

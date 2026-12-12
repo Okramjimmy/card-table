@@ -25,3 +25,7 @@ npm run dev      # applies the local migration, then serves http://localhost:878
 - **Record**: every deck (`game_cards`, per round), every action (`events`) and all chat (`messages`) stay in D1. A reshuffle starts a new round; old rounds are kept.
 - **Chat and state**: per-table chat, refreshed by polling every 2 s.
 - **Auth**: PBKDF2-SHA256 password hashes; random session tokens, stored hashed.
+
+## Upgrading an existing database
+
+If `cardsdb` was created before turn-based play was added, run `migrations/0002_turns.sql` once (D1 console or `npm run db:remote`) **before** deploying this version.

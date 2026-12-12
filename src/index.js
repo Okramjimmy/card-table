@@ -10,6 +10,9 @@ class HttpError extends Error {
   constructor(status, msg) { super(msg); this.status = status; }
 }
 const bad = (msg, status = 400) => { throw new HttpError(status, msg); };
+const needTurn = (t, user) => {
+  if (t.turns && t.turn_user_id && t.turn_user_id !== user.id) bad("It's not your turn", 409);
+};
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
     status,
@@ -140,11 +143,12 @@ async function route(req, env, url) {
   if (m === 'POST' && action === 'play') { needOpen(); return playCard(env, user, t, b); }
   if (m === 'POST' && action === 'takeback') { needOpen(); return takeBack(env, user, t, b); }
   if (m === 'POST' && action === 'pickup') { needOpen(); return pickup(env, user, t); }
+  if (m === 'POST' && action === 'endturn') { needOpen(); return endTurn(env, user, t, b); }
 
   if (m === 'POST' && action === 'players') { needHost(); needOpen(); return addPlayer(env, user, t, b); }
   if (m === 'DELETE' && action === 'players' && sub) { needHost(); needOpen(); return removePlayer(env, user, t, sub); }
   if (m === 'POST' && action === 'deal') { needHost(); needOpen(); return deal(env, user, t, b); }
-  if (m === 'POST' && action === 'shuffle') { needHost(); needOpen(); return reshuffle(env, user, t, b); }
+  if (m === 'POST' && action === 'shuffle') { needHost(); needOpen(); return reshuffle(env, user, t); }
   if (m === 'POST' && action === 'clear') { needHost(); needOpen(); return clearTable(env, user, t); }
   if (m === 'POST' && action === 'settings') { needHost(); needOpen(); return settings(env, user, t, b); }
   if (m === 'POST' && action === 'close') { needHost(); needOpen(); return closeTable(env, user, t); }
@@ -229,19 +233,16 @@ async function listTables(env, user) {
 
 async function createTable(env, user, b) {
   const name = String(b.name || '').trim().slice(0, 40) || `${user.name}'s table`;
-  const decks = int(b.decks, 1, 6, 1);
-  const jokers = b.jokers ? 1 : 0;
   const now = Date.now();
   const r = await env.DB.prepare(
-    'INSERT INTO tables (name, host_id, decks, jokers, round, created_at) VALUES (?,?,?,?,1,?)')
-    .bind(name, user.id, decks, jokers, now).run();
+    'INSERT INTO tables (name, host_id, decks, jokers, round, created_at, turn_user_id) VALUES (?,?,1,0,1,?,?)')
+    .bind(name, user.id, now, user.id).run();
   const id = r.meta.last_row_id;
-  const deck = buildDeck(decks, jokers);
+  const deck = buildDeck(1, 0);
   await env.DB.batch([
     env.DB.prepare('INSERT INTO table_players (table_id, user_id, joined_at) VALUES (?,?,?)').bind(id, user.id, now),
     insertDeck(env, id, 1, deck),
-    insertEvent(env, id, 1, user.id, 'create',
-      `${user.name} opened the table · ${plural(decks, 'deck')}${jokers ? ' + jokers' : ''} · ${deck.length} cards shuffled`),
+    insertEvent(env, id, 1, user.id, 'create', `${user.name} opened the table · 52 cards shuffled`),
   ]);
   return json({ id });
 }
@@ -277,7 +278,7 @@ async function tableState(env, user, t, q) {
     me: { id: user.id },
     table: {
       id: t.id, name: t.name, status: t.status, host_id: t.host_id, host_name: host.results[0]?.name,
-      decks: t.decks, jokers: !!t.jokers, allow_draw: !!t.allow_draw, round: t.round,
+      allow_draw: !!t.allow_draw, turns: !!t.turns, turn_user_id: t.turn_user_id, round: t.round,
       deck_total: c.total, deck_left: c.deck || 0, created_at: t.created_at,
     },
     players: players.results,
@@ -312,6 +313,7 @@ async function removePlayer(env, user, t, uid) {
   if (!u) bad('Player not found', 404);
   await env.DB.batch([
     env.DB.prepare('DELETE FROM table_players WHERE table_id=? AND user_id=?').bind(t.id, uid),
+    env.DB.prepare('UPDATE tables SET turn_user_id=host_id WHERE id=? AND turn_user_id=?').bind(t.id, uid),
     env.DB.prepare(`UPDATE game_cards SET state='discard', moved_at=? WHERE table_id=? AND round=? AND owner_id=? AND state='hand'`)
       .bind(Date.now(), t.id, t.round, uid),
     insertEvent(env, t.id, t.round, user.id, 'leave', `${user.name} removed ${u.name} (their hand was discarded)`),
@@ -320,11 +322,20 @@ async function removePlayer(env, user, t, uid) {
 }
 
 async function settings(env, user, t, b) {
-  const allow = b.allow_draw ? 1 : 0;
+  const sets = [], vals = [], notes = [];
+  if ('allow_draw' in b) {
+    sets.push('allow_draw=?'); vals.push(b.allow_draw ? 1 : 0);
+    notes.push(b.allow_draw ? 'Players can now draw cards themselves' : 'Self-draw turned off — only the host deals');
+  }
+  if ('turns' in b) {
+    sets.push('turns=?'); vals.push(b.turns ? 1 : 0);
+    if (b.turns && !t.turn_user_id) { sets.push('turn_user_id=?'); vals.push(t.host_id); }
+    notes.push(b.turns ? 'Turn-based play is on' : 'Turn-based play is off — anyone can act');
+  }
+  if (!sets.length) bad('Nothing to change');
   await env.DB.batch([
-    env.DB.prepare('UPDATE tables SET allow_draw=? WHERE id=?').bind(allow, t.id),
-    insertEvent(env, t.id, t.round, user.id, 'settings',
-      allow ? 'Players can now draw cards themselves' : 'Self-draw turned off — only the host deals'),
+    env.DB.prepare(`UPDATE tables SET ${sets.join(', ')} WHERE id=?`).bind(...vals, t.id),
+    insertEvent(env, t.id, t.round, user.id, 'settings', notes.join(' · ')),
   ]);
   return json({ ok: true });
 }
@@ -338,16 +349,13 @@ async function closeTable(env, user, t) {
 }
 
 /* ---------- dealing ---------- */
-async function reshuffle(env, user, t, b) {
-  const decks = int(b.decks, 1, 6, t.decks);
-  const jokers = b.jokers ? 1 : 0;
+async function reshuffle(env, user, t) {
   const round = t.round + 1;
-  const deck = buildDeck(decks, jokers);
+  const deck = buildDeck(1, 0); // one standard 52-card deck — no jokers, no duplicates
   const res = await env.DB.batch([
-    env.DB.prepare('UPDATE tables SET round=?, decks=?, jokers=? WHERE id=? AND round=?').bind(round, decks, jokers, t.id, t.round),
+    env.DB.prepare('UPDATE tables SET round=?, decks=1, jokers=0, turn_user_id=host_id WHERE id=? AND round=?').bind(round, t.id, t.round),
     insertDeck(env, t.id, round, deck),
-    insertEvent(env, t.id, round, user.id, 'shuffle',
-      `${user.name} shuffled a fresh deck · round ${round} · ${plural(decks, 'deck')}${jokers ? ' + jokers' : ''} · ${deck.length} cards`),
+    insertEvent(env, t.id, round, user.id, 'shuffle', `${user.name} shuffled a fresh 52-card deck · round ${round}`),
   ]);
   return json({ round, changes: res[0].meta.changes });
 }
@@ -373,6 +381,7 @@ async function deal(env, user, t, b) {
 }
 
 async function draw(env, user, t, b) {
+  needTurn(t, user);
   if (!t.allow_draw && t.host_id !== user.id) bad('The host has turned off self-draw');
   const want = int(b.count, 1, 54, 1);
   const left = await deckLeft(env, t);
@@ -384,6 +393,7 @@ async function draw(env, user, t, b) {
 }
 
 async function playCard(env, user, t, b) {
+  needTurn(t, user);
   // one card ({pos}) or several ({positions}) — played in the order given; the last one becomes the "latest" card
   let list = Array.isArray(b.positions) ? b.positions : [b.pos];
   list = [...new Set(list.map(Number))].filter((n) => Number.isInteger(n) && n >= 0).slice(0, 54);
@@ -405,6 +415,7 @@ async function playCard(env, user, t, b) {
 }
 
 async function pickup(env, user, t) {
+  needTurn(t, user);
   if (!t.allow_draw && t.host_id !== user.id) bad('The host has turned off self-draw');
   const r = await env.DB.prepare(
     `UPDATE game_cards SET owner_id=?, state='hand', moved_at=?
@@ -417,6 +428,7 @@ async function pickup(env, user, t) {
 }
 
 async function takeBack(env, user, t, b) {
+  needTurn(t, user);
   const pos = int(b.pos, 0, 1e6, -1);
   const r = await env.DB.prepare(
     `UPDATE game_cards SET state='hand', moved_at=? WHERE table_id=? AND round=? AND pos=? AND owner_id=? AND state='table' RETURNING card`)
@@ -433,6 +445,33 @@ async function clearTable(env, user, t) {
   await insertEvent(env, t.id, t.round, user.id, 'clear',
     `${user.name} cleared the table (${plural(r.meta.changes, 'card')})`).run();
   return json({ cleared: r.meta.changes });
+}
+
+async function endTurn(env, user, t, b) {
+  if (!t.turns) bad('Turn-based play is off');
+  const { results: pl } = await env.DB.prepare(
+    'SELECT u.id, u.name FROM table_players tp JOIN users u ON u.id=tp.user_id WHERE tp.table_id=? ORDER BY tp.joined_at, u.id')
+    .bind(t.id).all();
+  const isHost = t.host_id === user.id;
+  const cur = pl.find((p) => p.id === t.turn_user_id);
+  let target, text;
+  if (b.user_id) {
+    if (!isHost) bad('Only the host can give the turn', 403);
+    target = pl.find((p) => p.id === Number(b.user_id));
+    if (!target) bad('Player is not at this table');
+    text = `${user.name} gave the turn to ${target.name}`;
+  } else {
+    if (cur && cur.id !== user.id && !isHost) bad("It's not your turn", 409);
+    target = pl[(pl.findIndex((p) => p.id === t.turn_user_id) + 1) % pl.length];
+    text = cur && cur.id !== user.id
+      ? `${user.name} skipped ${cur.name}'s turn — ${target.name}'s turn`
+      : `${user.name} ended their turn — ${target.name}'s turn`;
+  }
+  await env.DB.batch([
+    env.DB.prepare('UPDATE tables SET turn_user_id=? WHERE id=?').bind(target.id, t.id),
+    insertEvent(env, t.id, t.round, user.id, 'turn', text),
+  ]);
+  return json({ turn_user_id: target.id });
 }
 
 /* ---------- chat ---------- */
